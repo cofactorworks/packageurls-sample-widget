@@ -12,18 +12,37 @@ permissions:
 jobs:
   gate:
     name: gate
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, tart]
+    container:
+      image: ghcr.io/actions/actions-runner:latest
+      options: --user root
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
+      - name: Record runner ownership and trust the workspace
+        run: |
+          WORKSPACE_OWNER=$(stat -c '%u:%g' "$(dirname "$GITHUB_WORKSPACE")")
+          RUNNER_TEMP_OWNER=$(stat -c '%u:%g' "$RUNNER_TEMP")
+          echo "WORKSPACE_OWNER=$WORKSPACE_OWNER" >> "$GITHUB_ENV"
+          echo "RUNNER_TEMP_OWNER=$RUNNER_TEMP_OWNER" >> "$GITHUB_ENV"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           check-latest: true
+          cache: false
       - name: Print Go version
         run: go version
       - run: go vet ./...
       - run: go test ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - name: Restore runner ownership
+        if: always()
+        run: |
+          chown -R "$WORKSPACE_OWNER" "$GITHUB_WORKSPACE"
+          chown -R "$RUNNER_TEMP_OWNER" "$RUNNER_TEMP"
+          if [ "$HOME" = /github/home ]; then
+            chown -R "$RUNNER_TEMP_OWNER" "$HOME"
+          fi
